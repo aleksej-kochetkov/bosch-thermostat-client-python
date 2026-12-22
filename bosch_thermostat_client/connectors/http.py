@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 # An IVT gateway on firmware 01.03.00 leaves about one new connection in four
 # unanswered after a pause, and the next one in six: a GET that gets no answer is
 # tried again on a fresh connection. A PUT never is, so a command is never sent twice.
-GET_TRIES = 3
+GET_TRIES = 2
 
 
 class HttpConnector:
@@ -85,8 +85,9 @@ class HttpConnector:
 
     async def get(self, path):
         """Get message from API with given path."""
-        async with self._lock:
-            for attempt in range(1, GET_TRIES + 1):
+        for attempt in range(1, GET_TRIES + 1):
+            # The lock is held for one try, so a request waiting goes before the next.
+            async with self._lock:
                 try:
                     data = await self._request(
                         self._websession.get,
@@ -107,8 +108,8 @@ class HttpConnector:
                         attempt + 1,
                         GET_TRIES,
                     )
-            _LOGGER.debug("Response to GET request %s: %s", path, json.dumps(data))
-            return data
+        _LOGGER.debug("Response to GET request %s: %s", path, json.dumps(data))
+        return data
 
     async def put(self, path, value):
         """Send message to API with given path."""

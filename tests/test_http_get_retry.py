@@ -63,9 +63,9 @@ def connector(session):
 
 @pytest.mark.asyncio
 async def test_a_get_unanswered_is_tried_again():
-    session = Session(asyncio.TimeoutError(), asyncio.TimeoutError(), '{"value": 1}')
+    session = Session(asyncio.TimeoutError(), '{"value": 1}')
     assert await connector(session).get("/gateway/uuid") == '{"value": 1}'
-    assert session.gets == 3
+    assert session.gets == 2
 
 
 @pytest.mark.asyncio
@@ -92,3 +92,30 @@ async def test_a_put_unanswered_is_never_sent_again():
             "/heatingCircuits/hc1/temperatureLevels/normal", 21
         )
     assert session.puts == 1
+
+
+@pytest.mark.asyncio
+async def test_a_put_waiting_goes_before_a_get_is_tried_again():
+    order = []
+
+    class Slow(Answer):
+        async def __aenter__(self):
+            await asyncio.sleep(0)
+            return await super().__aenter__()
+
+    class Ordered(Session):
+        def get(self, url, **kwargs):
+            order.append("get")
+            super().get(url, **kwargs)
+            return Slow(asyncio.TimeoutError() if self.gets == 1 else "{}")
+
+        def put(self, url, **kwargs):
+            order.append("put")
+            return super().put(url, **kwargs)
+
+    client = connector(Ordered("", "", ""))
+    await asyncio.gather(
+        client.get("/gateway/uuid"),
+        client.put("/heatingCircuits/hc1/temperatureLevels/normal", 21),
+    )
+    assert order == ["get", "put", "get"]
